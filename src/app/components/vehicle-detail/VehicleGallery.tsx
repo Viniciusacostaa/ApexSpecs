@@ -1,120 +1,120 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { VehicleSlide } from "./vehicleTypes";
+import { photoProps } from "../render/VehicleVisual";
 
-export default function VehicleGallery({
-  slides,
-  vehicleName,
-}: {
-  slides: VehicleSlide[];
-  vehicleName: string;
-}) {
-  const [activeSlide, setActiveSlide] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
+const DURATION = 6000;
+
+/** Galeria cinematográfica: crossfade com Ken Burns, setas do teclado, gesto de swipe e miniaturas. */
+export default function VehicleGallery({ slides, vehicleName }: { slides: VehicleSlide[]; vehicleName: string }) {
+  const [active, setActive] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [cycle, setCycle] = useState(0);
+  const touchX = useRef<number | null>(null);
+  const count = slides.length;
+
+  const show = (i: number) => {
+    setActive(((i % count) + count) % count);
+    setCycle((c) => c + 1);
+  };
 
   useEffect(() => {
-    if (
-      slides.length < 2 ||
-      isPaused ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
-
-    const timer = window.setInterval(() => {
-      setActiveSlide((current) => (current + 1) % slides.length);
-    }, 5500);
-
-    return () => window.clearInterval(timer);
-  }, [isPaused, slides.length]);
-
-  const showSlide = (index: number) => {
-    setActiveSlide((index + slides.length) % slides.length);
-  };
+    if (count < 2 || paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t = window.setTimeout(() => {
+      setActive((a) => (a + 1) % count);
+      setCycle((c) => c + 1);
+    }, DURATION);
+    return () => window.clearTimeout(t);
+  }, [active, paused, count, cycle]);
 
   return (
     <div
-      className="vehicle-gallery"
-      aria-label={`${vehicleName} photo gallery`}
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
-      onFocus={() => setIsPaused(true)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
-          setIsPaused(false);
-        }
+      className={`gallery${paused ? " is-paused" : ""}`}
+      role="region"
+      aria-roledescription="carrossel"
+      aria-label={`Galeria de fotos — ${vehicleName}`}
+      tabIndex={0}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setPaused(false)}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowRight") show(active + 1);
+        if (e.key === "ArrowLeft") show(active - 1);
+      }}
+      onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
+      onTouchEnd={(e) => {
+        if (touchX.current === null) return;
+        const dx = e.changedTouches[0].clientX - touchX.current;
+        if (Math.abs(dx) > 40) show(active + (dx < 0 ? 1 : -1));
+        touchX.current = null;
       }}
     >
-      <div className="vehicle-gallery-slides" aria-live="off">
-        {slides.map((slide, index) => (
-          slide.src ? (
+      <div className="gallery-slides" data-stage>
+        {slides.map((s, i) =>
+          s.src ? (
             <Image
-              key={slide.alt}
-              className={`vehicle-gallery-image${index === activeSlide ? " is-active" : ""}`}
-              src={slide.src}
-              alt={slide.alt}
+              key={s.alt}
+              className={`gallery-image${i === active ? " is-active" : ""}`}
+              {...photoProps(s.src)}
+              alt={s.alt}
               fill
-              priority={index === 0}
-              sizes="(min-width: 1280px) 1200px, 100vw"
-              aria-hidden={index !== activeSlide}
+              priority={i === 0}
+              sizes="(min-width: 1400px) 1320px, 100vw"
+              aria-hidden={i !== active}
             />
-          ) : (
-            <div
-              key={slide.alt}
-              className={`vehicle-gallery-placeholder${index === activeSlide ? " is-active" : ""}`}
-              role="img"
-              aria-label={slide.alt}
-              aria-hidden={index !== activeSlide}
-            >
-              <span aria-hidden="true">+</span>
-              <p>{slide.placeholderLabel ?? "Vehicle photo coming soon"}</p>
-              <small>ADD IMAGE IN VEHICLE GALLERY</small>
-            </div>
-          )
-        ))}
+          ) : null,
+        )}
       </div>
+      <div className="gallery-shade" aria-hidden="true" />
 
-      <div className="vehicle-gallery-shade" />
-      <div className="vehicle-gallery-caption">
-        <span>{vehicleName}</span>
-        <span>
-          {String(activeSlide + 1).padStart(2, "0")} /{" "}
-          {String(slides.length).padStart(2, "0")}
+      <div className="gallery-hud">
+        <span className="mono gallery-count" aria-live="polite">
+          {String(active + 1).padStart(2, "0")} <i>/</i> {String(count).padStart(2, "0")}
         </span>
+        {slides[active]?.credit && (
+          <span className="gallery-credit mono">
+            Foto:{" "}
+            {slides[active].sourceUrl ? (
+              <a href={slides[active].sourceUrl} target="_blank" rel="noopener noreferrer">
+                {slides[active].credit}
+              </a>
+            ) : (
+              slides[active].credit
+            )}
+          </span>
+        )}
+        {count > 1 && (
+          <div className="gallery-controls">
+            <button type="button" className="gallery-arrow" aria-label="Foto anterior" onClick={() => show(active - 1)}>
+              ←
+            </button>
+            <button type="button" className="gallery-arrow" aria-label="Próxima foto" onClick={() => show(active + 1)}>
+              →
+            </button>
+          </div>
+        )}
       </div>
 
-      {slides.length > 1 && (
-        <div className="vehicle-gallery-controls" aria-label="Gallery controls">
-          <button
-            type="button"
-            className="gallery-arrow"
-            aria-label="Previous photo"
-            onClick={() => showSlide(activeSlide - 1)}
-          >
-            <span aria-hidden="true">←</span>
-          </button>
-          <div className="gallery-dots" aria-label="Choose a photo">
-            {slides.map((slide, index) => (
+      {count > 1 && (
+        <div className="gallery-thumbs" role="group" aria-label="Escolher foto">
+          {slides.map((s, i) =>
+            s.src ? (
               <button
-                key={slide.alt}
+                key={s.alt}
                 type="button"
-                className={`gallery-dot${index === activeSlide ? " is-active" : ""}`}
-                aria-label={`Show photo ${index + 1}`}
-                aria-current={index === activeSlide ? "true" : undefined}
-                onClick={() => showSlide(index)}
-              />
-            ))}
-          </div>
-          <button
-            type="button"
-            className="gallery-arrow"
-            aria-label="Next photo"
-            onClick={() => showSlide(activeSlide + 1)}
-          >
-            <span aria-hidden="true">→</span>
-          </button>
+                className={`gallery-thumb${i === active ? " is-active" : ""}`}
+                aria-label={`Mostrar foto ${i + 1}: ${s.alt}`}
+                aria-current={i === active ? "true" : undefined}
+                onClick={() => show(i)}
+              >
+                <Image {...photoProps(s.src)} alt="" fill sizes="120px" />
+                {i === active && <span key={`${cycle}-${paused}`} className="gallery-progress" style={{ animationDuration: `${DURATION}ms` }} />}
+              </button>
+            ) : null,
+          )}
         </div>
       )}
     </div>
